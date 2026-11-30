@@ -26,7 +26,7 @@
   },
   "homepage": "https://github.com/arthenica/ffmpeg-kit",
   "publishConfig": {
-    "@virtualspirit:registry": "https://npm.pkg.github.com"
+    "@virtualspirit:registry": "https://npm-registry.virtualspirit.me/"
   },
   "devDependencies": {
     "@commitlint/config-conventional": "^17.7.0",

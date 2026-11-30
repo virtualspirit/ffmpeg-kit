@@ -1,0 +1,101 @@
+# Publish @virtualspirit/ffmpeg-kit-react-native (react-native/) to the self-hosted
+# registry https://npm-registry.virtualspirit.me/ (moved off GitHub Packages).
+#
+# Release: set "version" in react-native/package.json, then push tag v<version>.
+# A version that is already on the registry is skipped, not failed.
+name: Publish react-native package
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run (npm publish --dry-run, nothing is uploaded)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-react-native
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: [runs-on, runner=2cpu-linux-x64, "run-id=${{ github.run_id }}"]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: react-native
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # setup-node writes @virtualspirit:registry + _authToken=${NODE_AUTH_TOKEN} for this host.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm-registry.virtualspirit.me/
+          scope: "@virtualspirit"
+
+      # Username/password → fresh registry token for this run. Exports
+      # NODE_AUTH_TOKEN + NPM_REGISTRY_TOKEN via $GITHUB_ENV for later steps.
+      # Do NOT set those two in a step's `env:` — that would override the export.
+      - name: Log in to npm registry
+        working-directory: .
+        env:
+          NPM_REGISTRY_USERNAME: ${{ secrets.NPM_REGISTRY_USERNAME }}
+          NPM_REGISTRY_PASSWORD: ${{ secrets.NPM_REGISTRY_PASSWORD }}
+        run: node .github/scripts/npm-registry-login.mjs
+
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          NAME="$(node -p "require('./package.json').name")"
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "${TAG_VERSION}" != "${VERSION}" ]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} does not match react-native/package.json version ${VERSION}."
+              exit 1
+            fi
+          fi
+          # Compare the output rather than trusting the exit code (it varies across npm versions).
+          SKIP=false
+          PUBLISHED="$(npm view "${NAME}@${VERSION}" version 2>/dev/null || true)"
+          if [ "${PUBLISHED}" = "${VERSION}" ]; then
+            echo "::notice::${NAME}@${VERSION} is already on the registry; skipping publish."
+            SKIP=true
+          fi
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "skip=${SKIP}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        if: steps.version.outputs.skip != 'true'
+        # NODE_AUTH_TOKEN / NPM_REGISTRY_TOKEN come from the login step ($GITHUB_ENV).
+        run: |
+          set -euo pipefail
+          DRY=false
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            DRY=true
+          fi
+          # setup-node fills NODE_AUTH_TOKEN with a placeholder, so check the login export.
+          if [ -z "${NPM_REGISTRY_TOKEN:-}" ] && [ "$DRY" != "true" ]; then
+            echo "::error::No registry token. Add the NPM_REGISTRY_USERNAME / NPM_REGISTRY_PASSWORD secrets (npm-registry.virtualspirit.me) before publishing."
+            exit 1
+          fi
+          # The tarball is ~78 MB (Android .aar + iOS zip). HTTP 413 here means the
+          # registry/proxy upload limit is too low; HTTP 403 means the CI user lacks
+          # publish rights on @virtualspirit/*.
+          if [ "$DRY" = "true" ]; then
+            npm publish --dry-run
+          else
+            npm publish
+          fi

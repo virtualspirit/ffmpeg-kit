@@ -28,6 +28,41 @@
 
 ### 2. Installation
 
+The package is private and published to `https://npm-registry.virtualspirit.me/`. You need an account on that registry. Point the `@virtualspirit` scope at it in your project:
+
+**npm / Yarn 1** (`.npmrc` in the project root):
+
+```ini
+@virtualspirit:registry=https://npm-registry.virtualspirit.me/
+```
+
+Then log in once per machine (this stores a token in `~/.npmrc`):
+
+```sh
+npm login --registry=https://npm-registry.virtualspirit.me/
+```
+
+In CI, add the credentials to the project `.npmrc` (or the runner's `~/.npmrc`), with `_auth` set to `base64("username:password")`:
+
+```ini
+//npm-registry.virtualspirit.me/:_auth=${NPM_REGISTRY_AUTH}
+```
+
+If the job uses `actions/setup-node` with `registry-url`, npm reads a generated config instead of `~/.npmrc`. In that
+case, export a registry token as `NODE_AUTH_TOKEN`.
+
+**Yarn Berry** (`.yarnrc.yml`):
+
+```yaml
+npmScopes:
+  virtualspirit:
+    npmRegistryServer: "https://npm-registry.virtualspirit.me/"
+    npmAlwaysAuth: true
+    npmAuthIdent: "${NPM_REGISTRY_USERNAME}:${NPM_REGISTRY_PASSWORD}"
+```
+
+Install:
+
 ```sh
 yarn add @virtualspirit/ffmpeg-kit-react-native
 ```
@@ -430,3 +465,16 @@ See [License](https://github.com/arthenica/ffmpeg-kit/wiki/License) wiki page.
 ### 7. Patents
 
 See [Patents](https://github.com/arthenica/ffmpeg-kit/wiki/Patents) wiki page.
+
+### 8. Publishing (maintainers)
+
+Releases go to `https://npm-registry.virtualspirit.me/` through the
+[Publish react-native package](../.github/workflows/publish-react-native.yml) workflow:
+
+1. Set `version` in `react-native/package.json` and merge it.
+2. Push the tag `v<version>` (for example `v6.0.11`) on that commit. The workflow publishes it. A version that is
+   already on the registry is skipped.
+
+You can also run the workflow by hand from the Actions tab (`dry_run` is on by default). The repository needs the
+`NPM_REGISTRY_USERNAME` / `NPM_REGISTRY_PASSWORD` secrets for an account with publish rights on `@virtualspirit/*`.
+The tarball is about 78 MB (Android `.aar` + iOS zip), so the registry's upload limit must allow it.
